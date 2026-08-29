@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>✌️ Deteksi 2 Jari - Blur Kamera</title>
+
+    <!-- MediaPipe -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous">
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous">
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous">
+    </script>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #0b0e14;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            padding: 20px;
+        }
+
+        .container {
+            position: relative;
+            width: 100%;
+            max-width: 800px;
+            border-radius: 28px;
+            overflow: hidden;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7);
+            background: #141a24;
+        }
+
+        .video-wrapper {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 4 / 3;
+            background: #0b0e14;
+            overflow: hidden;
+        }
+
+        #webcam {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+            transition: filter 0.35s ease;
+            filter: blur(0px);
+            z-index: 1;
+        }
+
+        #webcam.blurred {
+            filter: blur(28px);
+        }
+
+        #overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 2;
+            pointer-events: none;
+            transform: scaleX(-1);
+        }
+
+        .status-badge {
+            position: absolute;
+            bottom: 28px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 10;
+            padding: 12px 28px;
+            border-radius: 60px;
+            font-size: 1.1rem;
+            font-weight: 600;
+            background: rgba(11, 14, 20, 0.72);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            color: #b0b8c8;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            transition: all 0.3s ease;
+            user-select: none;
+            white-space: nowrap;
+        }
+
+        .status-badge .dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #4a5568;
+            transition: background 0.3s ease, box-shadow 0.3s ease;
+            flex-shrink: 0;
+        }
+
+        .status-badge.active .dot {
+            background: #fbbf24;
+            box-shadow: 0 0 18px rgba(251, 191, 36, 0.5);
+        }
+
+        .status-badge .label {
+            transition: color 0.3s ease;
+        }
+
+        .status-badge.active .label {
+            color: #fbbf24;
+        }
+
+        .hint {
+            position: absolute;
+            top: 18px;
+            right: 20px;
+            z-index: 10;
+            color: rgba(255, 255, 255, 0.25);
+            font-size: 0.75rem;
+            background: rgba(0, 0, 0, 0.4);
+            padding: 6px 14px;
+            border-radius: 40px;
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.04);
+            user-select: none;
+        }
+
+        /* ----- Overlay khusus WebView ----- */
+        .overlay-msg {
+            position: absolute;
+            inset: 0;
+            z-index: 5;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: #0b0e14;
+            color: #e5e7eb;
+            font-size: 1rem;
+            transition: opacity 0.6s ease;
+            text-align: center;
+            padding: 30px;
+        }
+
+        .overlay-msg.hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .overlay-msg .spinner {
+            width: 40px;
+            height: 40px;
+            border: 3px solid #1e2632;
+            border-top-color: #fbbf24;
+            border-radius: 50%;
+            animation: spin 0.9s linear infinite;
+            margin-bottom: 16px;
+        }
+
+        @keyframes spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+
+        .error-icon {
+            font-size: 3rem;
+            margin-bottom: 8px;
+        }
+
+        .error-title {
+            font-weight: 600;
+            font-size: 1.3rem;
+            color: #fca5a5;
+            margin-bottom: 6px;
+        }
+
+        .error-detail {
+            font-size: 0.95rem;
+            color: #9ca3af;
+            max-width: 400px;
+            margin: 6px auto 12px;
+            line-height: 1.6;
+        }
+
+        .btn-retry {
+            background: #fbbf24;
+            color: #0b0e14;
+            border: none;
+            padding: 12px 32px;
+            border-radius: 40px;
+            font-weight: 700;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: background 0.2s, transform 0.1s;
+            margin-top: 8px;
+        }
+
+        .btn-retry:hover {
+            background: #fcd34d;
+        }
+
+        .btn-retry:active {
+            transform: scale(0.96);
+        }
+
+        .btn-chrome {
+            background: #4285f4;
+            color: #fff;
+            border: none;
+            padding: 12px 32px;
+            border-radius: 40px;
+            font-weight: 700;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: background 0.2s;
+            margin-top: 8px;
+            text-decoration: none;
+            display: inline-block;
+        }
+
+        .btn-chrome:hover {
+            background: #5a9af4;
+        }
+
+        .webview-warning {
+            background: #1f2937;
+            border-radius: 16px;
+            padding: 20px 24px;
+            max-width: 380px;
+            width: 100%;
+            border: 1px solid #fbbf24;
+            margin: 12px 0 16px;
+        }
+
+        .webview-warning .highlight {
+            color: #fbbf24;
+            font-weight: 600;
+        }
+
+        @media (max-width: 600px) {
+            .status-badge {
+                font-size: 0.9rem;
+                padding: 10px 20px;
+                bottom: 18px;
+            }
+            .webview-warning {
+                padding: 14px 16px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <div class="video-wrapper">
+
+            <!-- Overlay -->
+            <div class="overlay-msg" id="overlayMsg">
+                <div class="spinner" id="loadingSpinner"></div>
+                <div id="msgText" style="font-weight:500;">Mengaktifkan kamera…</div>
+
+                <!-- Khusus WebView / error izin -->
+                <div id="webviewGuide" style="display:none;">
+                    <div class="error-icon">🌐</div>
+                    <div class="error-title">Buka di Chrome atau Firefox</div>
+                    <div class="webview-warning">
+                        <p style="margin-bottom:8px;">
+                            Anda menggunakan tampilan <span class="highlight">bawaan aplikasi</span> (WebView) 
+                            yang <strong>tidak mendukung</strong> izin kamera dengan mudah.
+                        </p>
+                        <p style="font-size:0.9rem; color:#9ca3af;">
+                            Salin alamat halaman ini, lalu buka di <span class="highlight">Chrome</span> atau <span class="highlight">Firefox</span> 
+                            agar kamera bisa diakses.
+                        </p>
+                    </div>
+                    <button class="btn-chrome" id="openChromeBtn">📱 Buka di Chrome</button>
+                    <div style="margin-top:10px; font-size:0.8rem; color:#6b7280;">
+                        Atau tekan tombol di bawah untuk mencoba ulang (jika sudah pindah ke Chrome)
+                    </div>
+                    <button class="btn-retry" id="retryBtn" style="display:none;">Coba lagi</button>
+                </div>
+
+                <!-- Untuk error biasa (sebagai fallback) -->
+                <div id="lockGuide" style="display:none;">
+                    <div class="error-icon">🔒</div>
+                    <div class="error-title">Akses kamera ditolak</div>
+                    <div class="error-detail">
+                        Klik ikon gembok di address bar, lalu izinkan kamera.
+                    </div>
+                    <button class="btn-retry" id="retryBtn2" style="display:inline-block;">Coba lagi</button>
+                </div>
+            </div>
+
+            <!-- Video & Canvas -->
+            <video id="webcam" playsinline></video>
+            <canvas id="overlay"></canvas>
+
+            <!-- Status -->
+            <div class="status-badge" id="statusBadge">
+                <span class="dot"></span>
+                <span class="label" id="statusLabel">Menunggu kamera…</span>
+            </div>
+
+            <div class="hint">✌️ tunjukkan 2 jari untuk blur</div>
+        </div>
+    </div>
+
+    <script>
+        // ============================================================
+        //  1.  DETEKSI WEBVIEW
+        // ============================================================
+        function isWebView() {
+            // Deteksi jika berada di WebView Android (bukan Chrome/Firefox)
+            const ua = navigator.userAgent.toLowerCase();
+            // Ciri khas WebView: mengandung 'wv' atau tidak ada 'chrome'/'firefox' 
+            // dan bukan browser standar
+            const isAndroid = /android/.test(ua);
+            const isChrome = /chrome/.test(ua) && !/wv/.test(ua);
+            const isFirefox = /firefox/.test(ua);
+            const isSamsung = /samsungbrowser/.test(ua);
+            // Jika Android tapi bukan Chrome, Firefox, Samsung Browser -> kemungkinan WebView
+            if (isAndroid && !isChrome && !isFirefox && !isSamsung) {
+                return true;
+            }
+            // Deteksi langsung dari userAgent yang mengandung 'wv'
+            if (/wv/.test(ua)) return true;
+            return false;
+        }
+
+        // ============================================================
+        //  2.  ELEMEN & STATE
+        // ============================================================
+        const video = document.getElementById('webcam');
+        const overlay = document.getElementById('overlay');
+        const ctx = overlay.getContext('2d');
+        const statusBadge = document.getElementById('statusBadge');
+        const statusLabel = document.getElementById('statusLabel');
+        const overlayMsg = document.getElementById('overlayMsg');
+        const msgText = document.getElementById('msgText');
+        const loadingSpinner = document.getElementById('loadingSpinner');
+        const webviewGuide = document.getElementById('webviewGuide');
+        const lockGuide = document.getElementById('lockGuide');
+        const retryBtn = document.getElementById('retryBtn');
+        const retryBtn2 = document.getElementById('retryBtn2');
+        const openChromeBtn = document.getElementById('openChromeBtn');
+
+        let isPeaceSign = false;
+        let lastDetectionTime = 0;
+        const COOLDOWN_MS = 150;
+        let cameraInstance = null;
+        let handsInstance = null;
+
+        // ============================================================
+        //  3.  UKURAN CANVAS
+        // ============================================================
+        function resizeCanvas() {
+            const rect = overlay.parentElement.getBoundingClientRect();
+            overlay.width = rect.width;
+            overlay.height = rect.height;
+        }
+        window.addEventListener('resize', resizeCanvas);
+
+        // ============================================================
+        //  4.  FUNGSI DETEKSI PEACE SIGN
+        // ============================================================
+        function distance(p1, p2) {
+            const dx = p1.x - p2.x;
+            const dy = p1.y - p2.y;
+            return Math.sqrt(dx * dx + dy * dy);
+        }
+
+        function isPeaceSignGesture(landmarks) {
+            if (!landmarks || landmarks.length < 21) return false;
+            const wrist = landmarks[0];
+            const idxExt = distance(wrist, landmarks[8]) > distance(wrist, landmarks[5]) * 1.28;
+            const midExt = distance(wrist, landmarks[12]) > distance(wrist, landmarks[9]) * 1.28;
+            const ringFld = distance(wrist, landmarks[16]) < distance(wrist, landmarks[13]) * 1.18;
+            const pinkFld = distance(wrist, landmarks[20]) < distance(wrist, landmarks[17]) * 1.18;
+            return idxExt && midExt && ringFld && pinkFld;
+        }
+
+        // ============================================================
+        //  5.  GAMBAR LANDMARK
+        // ============================================================
+        function drawLandmarks(landmarks) {
+            ctx.clearRect(0, 0, overlay.width, overlay.height);
+            if (!landmarks) return;
+            const w = overlay.width,
+                h = overlay.height;
+            for (const lm of landmarks) {
+                const x = lm.x * w,
+                    y = lm.y * h;
+                ctx.beginPath();
+                ctx.arc(x, y, 4, 0, 2 * Math.PI);
+                ctx.fillStyle = isPeaceSign ? '#fbbf24' : '#5b7cfa';
+                ctx.fill();
+                ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+            }
+            const connections = [
+                [0, 1], [1, 2], [2, 3], [3, 4],
+                [0, 5], [5, 6], [6, 7], [7, 8],
+                [0, 9], [9, 10], [10, 11], [11, 12],
+                [0, 13], [13, 14], [14, 15], [15, 16],
+                [0, 17], [17, 18], [18, 19], [19, 20],
+                [5, 9], [9, 13], [13, 17]
+            ];
+            ctx.strokeStyle = isPeaceSign ? 'rgba(251,191,36,0.25)' : 'rgba(91,124,250,0.20)';
+            ctx.lineWidth = 1.5;
+            for (const [i, j] of connections) {
+                const p1 = landmarks[i],
+                    p2 = landmarks[j];
+                ctx.beginPath();
+                ctx.moveTo(p1.x * w, p1.y * h);
+                ctx.lineTo(p2.x * w, p2.y * h);
+                ctx.stroke();
+            }
+        }
+
+        // ============================================================
+        //  6.  UPDATE UI
+        // ============================================================
+        function updateUI(detected) {
+            const now = performance.now();
+            if (now - lastDetectionTime < COOLDOWN_MS) return;
+            lastDetectionTime = now;
+            isPeaceSign = detected;
+            video.classList.toggle('blurred', detected);
+            statusBadge.classList.toggle('active', detected);
+            statusLabel.textContent = detected ? '✌️ 2 Jari — BLUR!' : '👀 Pantau tangan Anda';
+        }
+
+        function setStatus(text, isActive = false) {
+            statusBadge.classList.toggle('active', isActive);
+            statusLabel.textContent = text;
+        }
+
+        function showWebViewMessage() {
+            overlayMsg.classList.remove('hidden');
+            loadingSpinner.style.display = 'none';
+            msgText.style.display = 'none';
+            webviewGuide.style.display = 'block';
+            lockGuide.style.display = 'none';
+            retryBtn.style.display = 'inline-block'; // tetap tampilkan untuk retry
+            retryBtn2.style.display = 'none';
+            setStatus('Gunakan Chrome/Firefox', false);
+        }
+
+        function showErrorLock() {
+            overlayMsg.classList.remove('hidden');
+            loadingSpinner.style.display = 'none';
+            msgText.style.display = 'none';
+            webviewGuide.style.display = 'none';
+            lockGuide.style.display = 'block';
+            retryBtn.style.display = 'none';
+            retryBtn2.style.display = 'inline-block';
+            setStatus('Kamera error', false);
+        }
+
+        function showLoading(text) {
+            overlayMsg.classList.remove('hidden');
+            loadingSpinner.style.display = 'block';
+            msgText.style.display = 'block';
+            msgText.textContent = text;
+            webviewGuide.style.display = 'none';
+            lockGuide.style.display = 'none';
+            retryBtn.style.display = 'none';
+            retryBtn2.style.display = 'none';
+            setStatus('Menunggu kamera…', false);
+        }
+
+        function hideOverlay() {
+            overlayMsg.classList.add('hidden');
+            setStatus('👀 Pantau tangan Anda', false);
+        }
+
+        // ============================================================
+        //  7.  INIT KAMERA & HANDS
+        // ============================================================
+        async function startCamera() {
+            // Cek WebView terlebih dahulu
+            if (isWebView()) {
+                showWebViewMessage();
+                return;
+            }
+
+            showLoading('Meminta akses kamera…');
+
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { width: 640, height: 480 }
+                });
+                stream.getTracks().forEach(t => t.stop());
+            } catch (err) {
+                if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+                    showErrorLock();
+                } else {
+                    // Jika error lain, tampilkan panduan lock juga
+                    showErrorLock();
+                }
+                return;
+            }
+
+            showLoading('Menyiapkan model tangan…');
+
+            try {
+                if (!handsInstance) {
+                    handsInstance = new Hands({
+                        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+                    });
+                    handsInstance.setOptions({
+                        maxNumHands: 1,
+                        modelComplexity: 1,
+                        minDetectionConfidence: 0.65,
+                        minTrackingConfidence: 0.6
+                    });
+                    handsInstance.onResults((results) => {
+                        if (!overlayMsg.classList.contains('hidden')) {
+                            hideOverlay();
+                        }
+                        if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                            const landmarks = results.multiHandLandmarks[0];
+                            const detected = isPeaceSignGesture(landmarks);
+                            updateUI(detected);
+                            drawLandmarks(landmarks);
+                        } else {
+                            updateUI(false);
+                            drawLandmarks(null);
+                        }
+                    });
+                }
+
+                cameraInstance = new Camera(video, {
+                    onFrame: async () => {
+                        try {
+                            if (handsInstance) await handsInstance.send({ image: video });
+                        } catch (e) {}
+                    },
+                    width: 640,
+                    height: 480
+                });
+
+                await cameraInstance.start();
+                resizeCanvas();
+                hideOverlay();
+
+            } catch (err) {
+                console.error(err);
+                showErrorLock();
+            }
+        }
+
+        // ============================================================
+        //  8.  TOMBOL RETRY & BUKA CHROME
+        // ============================================================
+        retryBtn.addEventListener('click', () => {
+            showLoading('Mencoba lagi…');
+            if (cameraInstance) {
+                try { cameraInstance.stop(); } catch (e) {}
+                cameraInstance = null;
+            }
+            startCamera();
+        });
+
+        retryBtn2.addEventListener('click', () => {
+            showLoading('Mencoba lagi…');
+            if (cameraInstance) {
+                try { cameraInstance.stop(); } catch (e) {}
+                cameraInstance = null;
+            }
+            startCamera();
+        });
+
+        // Tombol buka di Chrome (intent)
+        openChromeBtn.addEventListener('click', () => {
+            const url = window.location.href;
+            // Intent untuk Chrome di Android
+            const intentUrl = `intent://${url.replace(/^https?:\/\//, '')}#Intent;scheme=https;package=com.android.chrome;end`;
+            window.location.href = intentUrl;
+        });
+
+        // ============================================================
+        //  9.  START
+        // ============================================================
+        const ro = new ResizeObserver(() => resizeCanvas());
+        ro.observe(overlay.parentElement);
+
+        startCamera();
+
+        // Keyboard shortcut B
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'b' || e.key === 'B') {
+                video.classList.toggle('blurred');
+                const isBlur = video.classList.contains('blurred');
+                statusBadge.classList.toggle('active', isBlur);
+                statusLabel.textContent = isBlur ? '🧹 Manual BLUR' : '🧹 Manual normal';
+            }
+        });
+
+        console.log('✌️ Tunjukkan 2 jari (peace sign) untuk blur.');
+        console.log('   Tekan B untuk toggle blur manual.');
+    </script>
+
+</body>
+</html>
